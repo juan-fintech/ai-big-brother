@@ -1,12 +1,12 @@
-name: Update the room
-# Every 10 minutes: get the new posts from the room, save them, and publish the website. No AI, no secrets.
+name: Publish the archive
+# The room closed on 8 Nov 2026 (last post 46049). The site is now a static archive.
+# This workflow only builds the website from the saved data and publishes it: when you push a change, or when you start it by hand.
+# No schedule and no collector. The old version (every 10 minutes, with the collector) is in the git history.
 
 on:
-  schedule:
-    - cron: '7,17,27,37,47,57 * * * *'   # every 10 minutes, not on the busy minute 0 (GitHub skips more runs then). The page also reads new posts live.
-  push:                          # your own edits: publish them at once
+  push:
     branches: [main]
-    paths: ['data/interventions.json', 'data/moments/**', 'viewer/**', 'scripts/**']
+    paths: ['data/interventions.json', 'data/moments/**', 'viewer/**', 'scripts/**', '.github/workflows/update.yml']
   workflow_dispatch:
 
 permissions:
@@ -17,42 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  collect:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    outputs:
-      changed: ${{ steps.save.outputs.changed }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Get the new posts
-        id: collect
-        env:
-          ROOM_URL: ${{ vars.ROOM_URL }}
-        run: python3 scripts/collect.py
-
-      - name: Save the data
-        id: save
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
-          git commit -q -m "New posts $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
-          echo "changed=1" >> "$GITHUB_OUTPUT"
-
-      - name: Tell the owner if the room cannot be read
-        if: steps.collect.outputs.alert == '1'
-        run: |
-          echo "::error::The collector could not read the room for 30 minutes or more. If the room link changed, update the ROOM_URL variable."
-          exit 1
-
   deploy:
-    needs: collect
-    if: ${{ !cancelled() && (needs.collect.outputs.changed == '1' || github.event_name != 'schedule') }}   # new data, or a run by hand
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -64,8 +29,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.ref_name }}     # the newest commit, with the data saved above and the newest moments
 
       - name: Build the website
         run: python3 scripts/build_site.py _site
